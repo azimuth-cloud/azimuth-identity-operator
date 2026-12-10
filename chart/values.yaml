@@ -19,6 +19,8 @@ trustBundle:
 # For all available options, see azimuth_identity/config.py
 config:
   loggingLevel: "info"
+  # keycloak:
+  #   maxConnections: 100
 
 # The image to use for the operator
 image:

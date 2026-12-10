@@ -68,7 +68,13 @@ kc_client = None
 
 async def init():
     global kc_client
-    kc_client = httpx.AsyncClient(base_url=f"{settings.keycloak.base_url}/admin/realms")
+    kc_client = httpx.AsyncClient(
+        base_url=f"{settings.keycloak.base_url}/admin/realms",
+        limits=httpx.Limits(
+            max_connections=settings.keycloak.max_connections,
+            max_keepalive_connections=20,  # Keep the HTTPX client default.
+        ),
+    )
     kc_client.auth = Auth(
         kc_client,
         (

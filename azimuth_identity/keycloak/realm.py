@@ -29,14 +29,19 @@ async def ensure_realm(realm_name: str):
     """
     Ensures that the specified Keycloak realm exists and is enabled.
     """
-    # First, ensure that a realm with the given name exists
-    LOGGER.info("Creating realm if not exists - %s", realm_name)
     try:
-        await kc_client.post("/", json={"realm": realm_name})
+        response = await kc_client.get(f"/{realm_name}")
     except httpx.HTTPStatusError as exc:
-        if exc.response.status_code != 409:
+        if exc.response.status_code != 404:
             raise
-    response = await kc_client.get(f"/{realm_name}")
+        LOGGER.info("Creating realm - %s", realm_name)
+        try:
+            await kc_client.post("/", json={"realm": realm_name})
+        except httpx.HTTPStatusError as create_exc:
+            # Another reconciler may have created the realm after our GET.
+            if create_exc.response.status_code != 409:
+                raise
+        response = await kc_client.get(f"/{realm_name}")
     realm = response.json()
     realm_original = realm.copy()
     # Ensure the realm is enabled
