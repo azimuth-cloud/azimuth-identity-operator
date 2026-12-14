@@ -14,7 +14,7 @@ license = "Apache-2.0"
 dependencies = [
     "aiohttp>=3.14.5",
     "configomatic>=0.4.0",
-    "easykube>=0.7.0",
+    "easykube>=0.7.1",
     "kopf>=1.45.2",
     "kube-custom-resource>=0.7.2",
     "pydantic>=2.14.4,<3",
@@ -38,6 +38,7 @@ dev = [
 
 [tool.uv]
 exclude-newer = "7 days"
+exclude-newer-package = { easykube = false }
 
 [build-system]
 requires = ["hatchling", "hatch-vcs"]
