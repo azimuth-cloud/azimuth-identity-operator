@@ -1,6 +1,7 @@
 import asyncio
 import threading
 from collections.abc import Iterator
+from unittest.mock import patch
 
 import httpx
 import pytest
@@ -8,7 +9,8 @@ from pytest_httpserver import HTTPServer, RequestMatcher
 from pytest_httpserver.httpserver import Request, RequestHandler, Response
 from pytest_httpx import HTTPXMock
 
-from azimuth_identity.config import settings
+from azimuth_identity.config import KeycloakConfig, settings
+from azimuth_identity.keycloak import client as keycloak_client
 from azimuth_identity.keycloak.client import Auth
 
 TOKEN_PATH = "/realms/master/protocol/openid-connect/token"
@@ -16,6 +18,26 @@ TOKEN_URL = f"{settings.keycloak.base_url}{TOKEN_PATH}"
 GROUPS_URL = f"{settings.keycloak.base_url}/test/groups"
 CONCURRENCY = 5
 POOL_SIZE = 5
+
+
+@pytest.mark.parametrize(
+    ("overrides", "expected"), [({}, 100), ({"maxConnections": 200}, 200)]
+)
+async def test_configured_pool_limit(
+    monkeypatch: pytest.MonkeyPatch, overrides: dict[str, int], expected: int
+) -> None:
+    """Use the chart's config key and preserve HTTPX's keep-alive limit."""
+    config = settings.keycloak.model_dump(by_alias=True, exclude={"max_connections"})
+    configured = KeycloakConfig.model_validate(config | overrides)
+    monkeypatch.setattr(settings, "keycloak", configured)
+    with patch.object(httpx, "AsyncClient", wraps=httpx.AsyncClient) as constructor:
+        await keycloak_client.init()
+        try:
+            assert constructor.call_args.kwargs["limits"] == httpx.Limits(
+                max_connections=expected, max_keepalive_connections=20
+            )
+        finally:
+            await keycloak_client.close()
 
 
 @pytest.fixture

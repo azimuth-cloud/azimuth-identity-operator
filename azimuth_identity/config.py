@@ -83,6 +83,9 @@ class KeycloakConfig(Section):
     #: The base URL of the Keycloak instance
     base_url: t.Annotated[AnyHttpUrl, AfterValidator(strip_trailing_slash)]
 
+    #: Maximum number of connections in the operator's Keycloak HTTP client
+    max_connections: conint(gt=0) = 100
+
     #: The client ID to use when authenticating with Keycloak
     client_id: constr(min_length=1)
     #: The realm that the client belongs to
