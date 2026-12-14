@@ -39,6 +39,9 @@ dev = [
 [tool.uv]
 exclude-newer = "7 days"
 
+[tool.uv.sources]
+easykube = { git = "https://github.com/azimuth-cloud/easykube", branch = "fix/async-response-cleanup" }
+
 [build-system]
 requires = ["hatchling", "hatch-vcs"]
 build-backend = "hatchling.build"

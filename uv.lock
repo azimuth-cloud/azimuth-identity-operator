@@ -233,7 +233,7 @@ dev = [
 requires-dist = [
     { name = "aiohttp", specifier = ">=3.14.5" },
     { name = "configomatic", specifier = ">=0.4.0" },
-    { name = "easykube", specifier = ">=0.6.0" },
+    { name = "easykube", git = "https://github.com/azimuth-cloud/easykube?branch=fix%2Fasync-response-cleanup" },
     { name = "kopf", specifier = ">=1.45.2" },
     { name = "kube-custom-resource", specifier = ">=0.7.2" },
     { name = "pydantic", specifier = ">=2.14.4,<3" },
@@ -490,16 +490,12 @@ wheels = [
 
 [[package]]
 name = "easykube"
-version = "0.6.0"
-source = { registry = "https://pypi.org/simple" }
+version = "0.7.1.dev2+g409cb59e0"
+source = { git = "https://github.com/azimuth-cloud/easykube?branch=fix%2Fasync-response-cleanup#409cb59e03b66e7e5eb490d399b2c19351f8b381" }
 dependencies = [
     { name = "certifi" },
     { name = "httpx" },
     { name = "pyyaml" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/cc/bb/c79318e6f756512f8d9db5beb41b826781f81c72e621179f72a21fba192e/easykube-0.6.0.tar.gz", hash = "sha256:c1c4bab9721337cbebd635d6912081a7032b3fdcf34b63d7238c838eb0d9532f", size = 19933, upload-time = "2025-05-02T17:17:29.032Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/5a/d5/5f6e0aa9729170580eb71eaa38692c8e90ebb44c5e9e92319a6617a15d27/easykube-0.6.0-py3-none-any.whl", hash = "sha256:6d69a4c01187f28a9b6040e8a217252e70da9eaf566f38418a365b81302884f9", size = 24238, upload-time = "2025-05-02T17:17:27.352Z" },
 ]
 
 [[package]]
