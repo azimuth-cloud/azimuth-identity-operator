@@ -274,6 +274,8 @@ async def ensure_identity_provider(realm: api.Realm, realm_name, dex_client):
     )
     next_idp.setdefault("config", {}).update(
         {
+            # Permit the managed Dex IdP to populate the realm's admin group.
+            "allowAdminRoleMapping": "true",
             "issuer": issuer,
             "authorizationUrl": f"{issuer}/auth",
             "tokenUrl": f"{issuer}/token",
