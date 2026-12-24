@@ -1,5 +1,7 @@
 import asyncio
+import json
 import threading
+from unittest.mock import AsyncMock
 
 import httpx
 import pytest
@@ -245,3 +247,143 @@ async def test_existing_realm_does_not_block_platform_cleanup(
         server.assert_request_made(
             RequestMatcher("/tenant/clients/console", method="DELETE"), count=1
         )
+
+
+@pytest.fixture
+def identity_provider_realm(monkeypatch: pytest.MonkeyPatch) -> api.Realm:
+    """Keep the first-login flow outside the IdP configuration tests."""
+    monkeypatch.setattr(
+        realm,
+        "_ensure_idp_first_login_flow",
+        AsyncMock(return_value="azimuth first login"),
+    )
+    return api.Realm.model_validate(
+        {
+            "apiVersion": f"{settings.api_group}/v1alpha1",
+            "kind": "Realm",
+            "metadata": {"name": "tenant", "namespace": "tenant"},
+            "spec": {"tenancy_id": "tenant-1"},
+        }
+    )
+
+
+@pytest.mark.parametrize(
+    ("exists", "admin_mapping"),
+    [(False, None), (True, None), (True, "false"), (True, "true")],
+    ids=["new", "missing-policy", "disabled-policy", "enabled-policy"],
+)
+async def test_managed_identity_provider_allows_admin_mapping(
+    httpx_mock: HTTPXMock,
+    monkeypatch: pytest.MonkeyPatch,
+    realm_url: str,
+    identity_provider_realm: api.Realm,
+    exists: bool,
+    admin_mapping: str | None,
+) -> None:
+    """Set the policy before mappers, preserve existing settings, and converge."""
+    alias = settings.dex.keycloak_client_alias
+    collection_url = f"{realm_url}/identity-provider/instances"
+    idp_url = f"{collection_url}/{alias}"
+    provider = None
+    if exists:
+        provider = {
+            "internalId": "existing-idp-id",
+            "alias": alias,
+            "config": {"site.setting": "preserve"},
+        }
+        if admin_mapping is not None:
+            provider["config"]["allowAdminRoleMapping"] = admin_mapping
+    writes = []
+
+    def handle_idp(request: httpx.Request) -> httpx.Response:
+        nonlocal provider
+        if request.method == "GET":
+            return httpx.Response(404 if provider is None else 200, json=provider)
+        assert request.method == ("POST" if provider is None else "PUT")
+        provider = json.loads(request.content)
+        assert provider["alias"] == alias
+        writes.append(request)
+        return httpx.Response(201 if request.method == "POST" else 204)
+
+    httpx_mock.add_callback(handle_idp, url=idp_url, is_reusable=True)
+    httpx_mock.add_callback(
+        handle_idp, method="POST", url=collection_url, is_optional=True
+    )
+
+    async def require_admin_mapping(*args) -> None:
+        assert provider is not None
+        assert provider["config"]["allowAdminRoleMapping"] == "true"
+
+    group_mapper = AsyncMock(side_effect=require_admin_mapping)
+    federated_mapper = AsyncMock(side_effect=require_admin_mapping)
+    monkeypatch.setattr(realm, "_ensure_idp_group_mapper", group_mapper)
+    monkeypatch.setattr(realm, "_ensure_idp_federated_id_mapper", federated_mapper)
+
+    await client.init()
+    try:
+        for _ in range(2):
+            await realm.ensure_identity_provider(
+                identity_provider_realm,
+                "tenant",
+                {"id": "dex-client", "secret": "dex-secret"},
+            )
+    finally:
+        await client.close()
+
+    assert len(writes) == 1
+    assert writes[0].method == ("PUT" if exists else "POST")
+    assert provider["config"]["allowAdminRoleMapping"] == "true"
+    group_mapper.assert_any_await(
+        identity_provider_realm,
+        f"/tenant/identity-provider/instances/{alias}",
+        "realm-admin",
+        settings.keycloak.admins_group_name,
+    )
+    federated_mapper.assert_awaited()
+    if exists:
+        assert provider["internalId"] == "existing-idp-id"
+        assert provider["config"]["site.setting"] == "preserve"
+
+
+@pytest.mark.parametrize("exists", [False, True], ids=["create", "update"])
+async def test_identity_provider_write_failure_stops_mapper_creation(
+    httpx_mock: HTTPXMock,
+    monkeypatch: pytest.MonkeyPatch,
+    realm_url: str,
+    identity_provider_realm: api.Realm,
+    exists: bool,
+) -> None:
+    """Do not create mappers when configuring the managed IdP is forbidden."""
+    alias = settings.dex.keycloak_client_alias
+    collection_url = f"{realm_url}/identity-provider/instances"
+    idp_url = f"{collection_url}/{alias}"
+    httpx_mock.add_response(
+        method="GET",
+        url=idp_url,
+        status_code=200 if exists else 404,
+        json={"alias": alias, "config": {}},
+    )
+    httpx_mock.add_response(
+        method="PUT" if exists else "POST",
+        url=idp_url if exists else collection_url,
+        status_code=403,
+    )
+    group_mapper = AsyncMock()
+    federated_mapper = AsyncMock()
+    monkeypatch.setattr(realm, "_ensure_idp_group_mapper", group_mapper)
+    monkeypatch.setattr(realm, "_ensure_idp_federated_id_mapper", federated_mapper)
+
+    await client.init()
+    try:
+        with pytest.raises(httpx.HTTPStatusError) as exc_info:
+            await realm.ensure_identity_provider(
+                identity_provider_realm,
+                "tenant",
+                {"id": "dex-client", "secret": "dex-secret"},
+            )
+        assert exc_info.value.response.status_code == 403
+    finally:
+        await client.close()
+
+    group_mapper.assert_not_awaited()
+    federated_mapper.assert_not_awaited()
